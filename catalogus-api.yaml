@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Catalogus API - Publieke Documentatie (WIP)
+  title: Catalogus API - Publieke Documentatie
   version: 1.0.0
   description: >-
     Dit is de publieke documentatie voor de api van de bibliotheekcatalogus
@@ -64,28 +64,10 @@ info:
                 
         - Neem je alles samen dan krijg je dus bv. een filter als `f=pd.main_author.eq.(Hugo Claus)`
             
-    - Om de informatie van 1 titel terug te krijgen doe je een filteractie op
-    één van de mogelijke keys/id's die een product kan hebben, dit kan op
-    /products of /products-with-instances:
-        
-        - product-id: `?f=pd.id.eq.242503495885992293`
-            
-        - wise-id: `?f=keys-manifestations.code.eq.5064174`
-            
-        - vlacc manifestatie: `?f=keys-manifestations.code.eq.M-7NSWC7G2NB`
-            
-        - vlacc-id: `?f=keys.vlacc_numbers.eq-any.10083255`
-            
-        - work-id: `?f=keys-work.code.eq.W-H67VCQ995J`
-            
-        - isbn: `?f=keys.isbns.eq.9782390250968`
-            
-        - barcode: `?f=ins.barcode.eq-any.30001000101979`
-            
-
     Om te filteren op items die enkel in een bepaalde bibliotheek(vestiging)
     beschikbaar zijn heb je de bibliotheek instantiecode of vestigingcode nodig.
-    Deze kunnen achterhaald worden via het bibliotheeklocaties endpoint.
+    Deze kunnen achterhaald worden via het bibliotheeklocaties endpoint. Hoe
+    deze filter werkt staat uitgelegd bij het /products endpoint.
 
 
     ## Migreren van Aquabrowser api
@@ -111,7 +93,7 @@ info:
 
     - /products = equivalent _/search_ aquabrowser, bevat titelbeschrijvingen
         
-    - /products-with-instances = equivalent _/details_ aquabrowser, bevat
+    - /product-detail/hits = equivalent _/details_ aquabrowser, bevat
     titelbeschrijving + exemplaarinformatie
         
     - /wise-availability = equivalent _/availability_ aquabrowser voor live
@@ -119,18 +101,18 @@ info:
         
 
     Je gebruikt dus /products voor het opbouwen van een zoekresultaat en
-    /products-with-instances voor het opbouwen van een detailpagina of bekomen
+    /product-detail/hits voor het opbouwen van een detailpagina of bekomen
     van exemplaarinformatie zoals plaats in de bib. Het is ook mogelijk om een
     zoekresultaat te verkrijgen met /products-with-instances, maar qua
     load/performantie is dat niet aan te raden.
 
 
-    Gebruik op /products-with-instances ook altijd een locatiefilter (zie
+    Gebruik op /product-detail/hits ook altijd een locatiefilter (zie
     voorbeelden) op bibliotheek, vestiging of groep.
     
     #### **Belangrijkste nieuwe features**
     
-    Nieuw is dat je nu ook kunt filteren op de beschikbaarheid (uitleenstatus) van items. Dit staat toegelicht bij het /products endpoint (zoeken in de catalogus).
+    Nieuw is dat je nu ook kunt filteren op de beschikbaarheid (uitleenstatus) van items. Dit staat toegelicht bij het /products endpoint (zoeken in de catalogus) via de voorbeeld filterparameters.
 servers:
   - url: 'https://catalogus-api.bibliotheek.be'
 security:
@@ -179,6 +161,9 @@ paths:
             voegt-enerzijds-veld-informatie-toe-die-gebruikt-k:
               summary: "Voegt enerzijds veld-informatie toe die gebruikt kan worden voor het bouwen van een filter en geeft ook de opties terug die bij andere parameters zoals sorteren gebruikt kunnen worden.\n\nDeze parameter heb je in productie normaalgezien niet nodig, voeg die dan niet toe aan je calls."
               value: descriptors
+            navigation:
+              summary: Enkel te gebruiken als je op detailpagina's vorige/volgende links wilt aanbieden. Zorgt er voor dat een contextparameter wordt gegenereerd.
+              value: navigation
         - name: f
           in: query
           description: Kan herhaald worden. Zie inleiding voor toelichting bij werking.
@@ -215,6 +200,11 @@ paths:
               summary: Filter op beschikbaarheid in een groep vestigingen
               value:
                 - pd.loanable_in_group.eq.Meetjesland
+            aanwinsten:
+              summary: Filter op aanwinsten in een bibliotheek (I320) sinds een datum
+              description: Voorbeeld van filter op aanwinsten. Voor de pipe de bibliotheekcode. 'ge' + '2026-09-26' = aangekocht op of na deze datum.
+              value:
+                - pd.acquired_in_library.ge.I320|2026-09-26
             meerdere-filters:
               summary: 'Meerdere filters combineren: boeken of tijdschriften, uitgegeven 2020-2026, non-fictie'
               value:
@@ -32901,6 +32891,57 @@ paths:
 
         Het ophalen van descriptors is bedoeld als hulpmiddel tijdens
         development. In productie gebruik je die parameter best niet.
+
+
+        ### Toelichting locatie-arrays
+
+
+        In de respons zie je verschillende arrays met locatiecodes
+        (branch, bibliotheek, groep). Er zijn 2 type arrays:
+
+
+        - `available_in` : hierin staan locatiecodes van locaties die
+        de titel in bezit hebben, ongeacht de uitleenstatus. Ontbreekt
+        een locatie dan heeft die die titel dus niet in zijn collectie
+        zitten.
+
+
+        - `loanable_in` : hierin staan locatiecodes van locaties waar
+        de titel op dit moment uitleenbaar/aanwezig is. Er kan een
+        kleine vertraging (tot 5 minuten) zitten op het updaten van
+        locaties in deze arrays.
+
+
+        Door te filteren op `available_in` zoek je dus in een
+        specifieke bib(locatie) en door de filteren op `loanable_in`
+        op huidige beschikbaarheid.
+
+
+        Bv. de filter `f:pd.available_in_library.eq.I319` beperkt de
+        zoekresultaten op de bibliotheek met Wise instantiecode I319
+        (Buggenhout).
+    post:
+      summary: Zoeken in catalogus met POST body
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Dezelfde parameters als bij GET /products (q, f, sort, include, page, page_size, locale), als json-object.
+            example:
+              q: bibliotheek
+              f:
+                - pd.material_type.eq-any.BOEK
+                - pd.available_in_library.eq.I320
+                - keys.has_cover.eq.true
+      responses:
+        '200':
+          description: Zelfde respons als GET /products.
+      description: |
+        Wanneer je zoekactie zo complex/uitgebreid wordt dat ie niet meer via een GET request verstuurd kan worden, kun je ook uitwijken naar een POST variant.
+
+        Alle parameters die je normaalgezien als url-parameters meegeeft moet je dan als json-object in de body meegeven. Een eenvoudig voorbeeld zie je hier.
   /api/search/products/facets/{source}.{facetName}:
     get:
       summary: Zoeken binnen een filter / Facet field search
@@ -33013,9 +33054,1524 @@ paths:
         Met de `q` parameter beperk je de return waarden tot die die matchen met
         een specifieke zoekquery. Hier herneem je dus de zoekquery die een
         gebruiker in het zoekveld opnam.
+  /api/search/product-detail/hits/{productId}:
+    get:
+      summary: Detailinformatie ophalen via productId - voorkeur
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          description: 'Product-id: het veld `id` in de respons van /products.'
+          schema:
+            type: string
+          example: '369621753889112295'
+        - name: f
+          in: query
+          description: 'Locatiefilter op instance (`ins.`): bibliotheek, vestiging of groep. Verplicht mee te geven. Kan herhaald worden.'
+          schema:
+            type: array
+            items:
+              type: string
+          style: form
+          explode: true
+          examples:
+            bibliotheek:
+              summary: Filter op één bibliotheek (Oostende)
+              value:
+                - ins.library_id.eq-any.I400
+            vestigingen:
+              summary: Filter op één of meerdere vestigingen
+              value:
+                - ins.branch_id.eq-any.7010.7011.7012
+            groep:
+              summary: Filter op een groep
+              value:
+                - ins.groups.eq.Meetjesland
+      responses:
+        '200':
+          description: Voorbeeld 'After Dark' bij bib Oostende
+          content:
+            application/json:
+              examples:
+                after-dark-oostende:
+                  summary: Voorbeeld 'After Dark' bij bib Oostende
+                  description: 'Request: `GET /api/search/product-detail/hits/369621753889112295?f=ins.library_id.eq-any.I400`'
+                  value:
+                    result:
+                      data:
+                        acquired_in:
+                          - 201020220621
+                          - 202020170303
+                          - 204020060406
+                          - 212020060321
+                          - 212420221119
+                          - 217020070330
+                          - 218020060316
+                          - 221020060421
+                          - 222020060424
+                          - 224020061120
+                          - 225020060427
+                          - 226020220512
+                          - 227020060731
+                          - 231020061226
+                          - 232020110118
+                          - 234020141201
+                          - 235020160420
+                          - 236020060412
+                          - 237020060412
+                          - 238020130412
+                          - 300020060614
+                          - 303020060403
+                          - 305020060330
+                          - 306020060515
+                          - 309020060516
+                          - 310020060321
+                          - 311020060504
+                          - 311220150304
+                          - 313020060404
+                          - 314020060425
+                          - 317020060411
+                          - 319020060407
+                          - 320020060420
+                          - 320120160317
+                          - 321020110111
+                          - 324020060411
+                          - 325020060317
+                          - 332020060331
+                          - 333020060502
+                          - 335020060608
+                          - 338020161017
+                          - 339020060419
+                          - 342020060510
+                          - 343020090429
+                          - 344020061002
+                          - 345020060321
+                          - 345120060511
+                          - 346020060502
+                          - 347020210906
+                          - 348020061020
+                          - 349020220726
+                          - 350020220315
+                          - 351020060418
+                          - 353020060518
+                          - 356020060427
+                          - 360020060512
+                          - 362020201209
+                          - 362220060421
+                          - 400020161212
+                          - 402220060719
+                          - 404020060704
+                          - 405020160707
+                          - 406020060306
+                          - 408020221213
+                          - 408320060406
+                          - 408520060414
+                          - 409720200507
+                          - 414020060405
+                          - 415020070122
+                          - 418020200421
+                          - 419020101026
+                          - 420020060403
+                          - 423020230809
+                          - 426020060320
+                          - 427020060406
+                          - 428020240809
+                          - 430020210222
+                          - 432020060406
+                          - 432420060427
+                          - 436020060411
+                          - 437020060424
+                          - 440020070724
+                          - 442020060323
+                          - 446020101108
+                          - 448020060327
+                          - 456020060404
+                          - 456120060704
+                          - 457020060502
+                          - 458020110110
+                          - 459020120416
+                          - 501020060420
+                          - 502020081104
+                          - 503020070802
+                          - 504020060331
+                          - 505020170505
+                          - 508020230119
+                          - 516020060619
+                          - 519020060616
+                          - 600020060330
+                          - 603020090420
+                          - 606020120531
+                          - 607020081209
+                          - 608020150305
+                          - 609020090508
+                          - 610020141024
+                          - 617020060329
+                          - 618020080115
+                          - 622020060412
+                          - 623020070507
+                          - 625020151203
+                          - 630020060531
+                          - 632020240207
+                          - 632120250313
+                          - 632220250313
+                          - 633020060322
+                          - 635020100503
+                          - 638020110105
+                          - 638120110203
+                          - 639020230124
+                          - 640020140502
+                          - 641020081120
+                          - 642020170420
+                          - 643020220317
+                          - 644020141124
+                          - 647020060530
+                          - 650020060327
+                          - 651020091127
+                          - 654020060420
+                          - 655020060522
+                          - 656020200827
+                          - 659020220228
+                          - 661020080619
+                          - 700020251104
+                          - 701020250109
+                          - 701120060320
+                          - 701420060320
+                          - 701520190225
+                          - 702320260612
+                          - 706020070612
+                          - 708020160308
+                          - 711020080331
+                          - 712020091201
+                          - 714020111121
+                          - 715020101227
+                          - 715120221201
+                          - 716020090420
+                          - 717020070207
+                          - 720020221103
+                          - 722020060516
+                          - 723020160909
+                          - 724020091123
+                          - 725020071115
+                          - 727020141016
+                          - 728020101215
+                          - 730020160620
+                          - 732020080210
+                          - 734020080307
+                          - 735020230216
+                          - 737020130129
+                          - 738120090623
+                          - 739020060904
+                          - 741020151123
+                          - 744020120312
+                          - 745020091105
+                          - 748020060407
+                          - 749020070517
+                          - 750020081027
+                          - 754020081201
+                          - 756020061130
+                          - 756120061130
+                          - 759020151112
+                          - 762020080917
+                          - 763020250419
+                          - 764020140515
+                          - 766020220929
+                          - 767020110621
+                          - 769020070423
+                          - 770020070928
+                        acquired_in_library:
+                          - 20120220621
+                          - 20220170303
+                          - 20420060406
+                          - 21220060321
+                          - 21720070330
+                          - 21820060316
+                          - 22120060421
+                          - 22220060424
+                          - 22420061120
+                          - 22520060427
+                          - 22620220512
+                          - 22720060731
+                          - 23120061226
+                          - 23220110118
+                          - 23420141201
+                          - 23520160420
+                          - 23620060412
+                          - 23720060412
+                          - 23820130412
+                          - 30020060614
+                          - 30320060403
+                          - 30520060330
+                          - 30620060515
+                          - 30920060516
+                          - 31020060321
+                          - 31120060504
+                          - 31320060404
+                          - 31420060425
+                          - 31620210906
+                          - 31720060411
+                          - 31920060407
+                          - 32020060420
+                          - 32120110111
+                          - 32420060411
+                          - 32520060317
+                          - 32720070928
+                          - 33220060331
+                          - 33320060502
+                          - 33520060608
+                          - 33920060419
+                          - 34120161017
+                          - 34220060510
+                          - 34320090429
+                          - 34420061002
+                          - 34520060321
+                          - 34620060502
+                          - 34920061020
+                          - 35020220315
+                          - 35120060418
+                          - 35320060518
+                          - 35620060427
+                          - 36020060512
+                          - 36220060421
+                          - 40020161212
+                          - 40220060719
+                          - 40420060704
+                          - 40520160707
+                          - 40620060306
+                          - 40820060406
+                          - 41420060405
+                          - 41520070122
+                          - 41820200421
+                          - 41920101026
+                          - 42020060403
+                          - 42320230809
+                          - 42620060320
+                          - 42720060406
+                          - 42820240809
+                          - 43020210222
+                          - 43220060406
+                          - 43620060411
+                          - 43720060424
+                          - 44020070724
+                          - 44620101108
+                          - 44820060327
+                          - 45620060323
+                          - 45720060502
+                          - 45820110110
+                          - 45920120416
+                          - 50120060420
+                          - 50220081104
+                          - 50320070802
+                          - 50420060331
+                          - 50520170505
+                          - 50820230119
+                          - 51620060619
+                          - 51920060616
+                          - 60020060330
+                          - 60320090420
+                          - 60620120531
+                          - 60720081209
+                          - 60820150305
+                          - 60920090508
+                          - 61020141024
+                          - 61720060329
+                          - 61820080115
+                          - 62220060412
+                          - 62320070507
+                          - 62520151203
+                          - 63020060531
+                          - 63220240207
+                          - 63320060322
+                          - 63520100503
+                          - 63820110105
+                          - 63920230124
+                          - 64020140502
+                          - 64120081120
+                          - 64220170420
+                          - 64320220317
+                          - 64420141124
+                          - 64720060530
+                          - 65020060327
+                          - 65120091127
+                          - 65420060420
+                          - 65520060522
+                          - 65620200827
+                          - 65920220228
+                          - 66120080619
+                          - 70020251104
+                          - 70120060320
+                          - 70620070612
+                          - 70820160308
+                          - 71120080331
+                          - 71220091201
+                          - 71420111121
+                          - 71520101227
+                          - 71620090420
+                          - 71720070207
+                          - 72020221103
+                          - 72220060516
+                          - 72320160909
+                          - 72420091123
+                          - 72520071115
+                          - 72720141016
+                          - 72820101215
+                          - 73020160620
+                          - 73220080210
+                          - 73420080307
+                          - 73520230216
+                          - 73720130129
+                          - 73820090623
+                          - 73920060904
+                          - 74120151123
+                          - 74420120312
+                          - 74520091105
+                          - 74820060407
+                          - 74920070517
+                          - 75020081027
+                          - 75420081201
+                          - 75620061130
+                          - 75920151112
+                          - 76220080917
+                          - 76320250419
+                          - 76420140515
+                          - 76620220929
+                          - 76720110621
+                          - 76920070423
+                        all_subjects:
+                          - Japan
+                          - Steden
+                          - Vervreemding
+                          - Marginaliteit
+                          - De Standaard der Letteren
+                          - Japan ; [ romans ]
+                          - Marginaliteit; Vervreemding; Steden; Japan
+                          - Psychologische literatuur
+                          - Romans
+                          - sociale literatuur
+                          - Marginaliteit (volwass. fictie)
+                          - De 100 beste boeken (Snoecks/SdL, 2007)
+                          - Vervreemding (volwass. fictie)
+                          - Maatschappelijk leven
+                          - Steden (volwass. fictie)
+                          - Japan (volwass. fictie)
+                          - nacht
+                          - Zonder genre
+                          - Japanse samenleving
+                        author_names:
+                          - Murakami, Haruki
+                        author_roles:
+                          - aut|Murakami, Haruki
+                        authors:
+                          - id: PERS-024MR72
+                            mainAuthor: true
+                            name: Murakami, Haruki
+                            role:
+                              - Auteur
+                            role_code:
+                              - aut
+                        available_in:
+                          - '2010'
+                          - '2020'
+                          - '2040'
+                          - '2120'
+                          - '2124'
+                          - '2170'
+                          - '2180'
+                          - '2210'
+                          - '2220'
+                          - '2240'
+                          - '2250'
+                          - '2260'
+                          - '2270'
+                          - '2310'
+                          - '2320'
+                          - '2340'
+                          - '2350'
+                          - '2360'
+                          - '2370'
+                          - '2380'
+                          - '3000'
+                          - '3030'
+                          - '3050'
+                          - '3060'
+                          - '3090'
+                          - '3100'
+                          - '3110'
+                          - '3112'
+                          - '3130'
+                          - '3140'
+                          - '3170'
+                          - '3190'
+                          - '3200'
+                          - '3201'
+                          - '3210'
+                          - '3240'
+                          - '3250'
+                          - '3320'
+                          - '3330'
+                          - '3350'
+                          - '3380'
+                          - '3390'
+                          - '3420'
+                          - '3430'
+                          - '3440'
+                          - '3450'
+                          - '3451'
+                          - '3460'
+                          - '3470'
+                          - '3480'
+                          - '3490'
+                          - '3500'
+                          - '3510'
+                          - '3530'
+                          - '3560'
+                          - '3600'
+                          - '3620'
+                          - '3622'
+                          - '4000'
+                          - '4022'
+                          - '4040'
+                          - '4050'
+                          - '4060'
+                          - '4080'
+                          - '4083'
+                          - '4085'
+                          - '4097'
+                          - '4140'
+                          - '4150'
+                          - '4180'
+                          - '4190'
+                          - '4200'
+                          - '4230'
+                          - '4260'
+                          - '4270'
+                          - '4280'
+                          - '4300'
+                          - '4320'
+                          - '4324'
+                          - '4360'
+                          - '4370'
+                          - '4400'
+                          - '4420'
+                          - '4460'
+                          - '4480'
+                          - '4560'
+                          - '4561'
+                          - '4570'
+                          - '4580'
+                          - '4590'
+                          - '5010'
+                          - '5020'
+                          - '5030'
+                          - '5040'
+                          - '5050'
+                          - '5080'
+                          - '5160'
+                          - '5190'
+                          - '6000'
+                          - '6030'
+                          - '6060'
+                          - '6070'
+                          - '6080'
+                          - '6090'
+                          - '6100'
+                          - '6170'
+                          - '6180'
+                          - '6220'
+                          - '6230'
+                          - '6250'
+                          - '6300'
+                          - '6320'
+                          - '6321'
+                          - '6322'
+                          - '6330'
+                          - '6350'
+                          - '6380'
+                          - '6381'
+                          - '6390'
+                          - '6400'
+                          - '6410'
+                          - '6420'
+                          - '6430'
+                          - '6440'
+                          - '6470'
+                          - '6500'
+                          - '6510'
+                          - '6540'
+                          - '6550'
+                          - '6560'
+                          - '6590'
+                          - '6610'
+                          - '7000'
+                          - '7010'
+                          - '7011'
+                          - '7014'
+                          - '7015'
+                          - '7023'
+                          - '7060'
+                          - '7080'
+                          - '7110'
+                          - '7120'
+                          - '7140'
+                          - '7150'
+                          - '7151'
+                          - '7160'
+                          - '7170'
+                          - '7200'
+                          - '7220'
+                          - '7230'
+                          - '7240'
+                          - '7250'
+                          - '7270'
+                          - '7280'
+                          - '7300'
+                          - '7320'
+                          - '7340'
+                          - '7350'
+                          - '7370'
+                          - '7381'
+                          - '7390'
+                          - '7410'
+                          - '7440'
+                          - '7450'
+                          - '7480'
+                          - '7490'
+                          - '7500'
+                          - '7540'
+                          - '7560'
+                          - '7561'
+                          - '7590'
+                          - '7620'
+                          - '7630'
+                          - '7640'
+                          - '7660'
+                          - '7670'
+                          - '7690'
+                          - '7700'
+                        available_in_group:
+                          - Bart
+                          - BibAntwerpen
+                          - BibArt
+                          - BibBrugge
+                          - BibBuren
+                          - BibDendermonde
+                          - BibGent
+                          - BibHasselt
+                          - Bibkwintet
+                          - Biblio WAAS
+                          - Biblio7
+                          - BibMechelen
+                          - BibTongeren-Borgloon
+                          - BibTurnhout
+                          - BisCuit
+                          - Broere
+                          - Brussel
+                          - Dijk 92
+                          - Druivenstreek
+                          - GevangenisDendermonde
+                          - Grasduin
+                          - Leie Schelde
+                          - Meetjesland
+                          - Midwest
+                          - Neteland
+                          - Noordrand
+                          - Pajottenland-Zennevallei
+                          - Rivierenland
+                          - Route 42
+                          - Rupelbib
+                          - Slim Netwerk
+                          - Stuifzand
+                          - TGV
+                          - Viertoren
+                          - Vlaamse Ardennen
+                          - Zuidwest
+                        available_in_library:
+                          - I201
+                          - I202
+                          - I204
+                          - I212
+                          - I217
+                          - I218
+                          - I221
+                          - I222
+                          - I224
+                          - I225
+                          - I226
+                          - I227
+                          - I231
+                          - I232
+                          - I234
+                          - I235
+                          - I236
+                          - I237
+                          - I238
+                          - I300
+                          - I303
+                          - I305
+                          - I306
+                          - I309
+                          - I310
+                          - I311
+                          - I313
+                          - I314
+                          - I316
+                          - I317
+                          - I319
+                          - I320
+                          - I321
+                          - I324
+                          - I325
+                          - I327
+                          - I332
+                          - I333
+                          - I335
+                          - I339
+                          - I341
+                          - I342
+                          - I343
+                          - I344
+                          - I345
+                          - I346
+                          - I349
+                          - I350
+                          - I351
+                          - I353
+                          - I356
+                          - I360
+                          - I362
+                          - I400
+                          - I402
+                          - I404
+                          - I405
+                          - I406
+                          - I408
+                          - I414
+                          - I415
+                          - I418
+                          - I419
+                          - I420
+                          - I423
+                          - I426
+                          - I427
+                          - I428
+                          - I430
+                          - I432
+                          - I436
+                          - I437
+                          - I440
+                          - I446
+                          - I448
+                          - I456
+                          - I457
+                          - I458
+                          - I459
+                          - I501
+                          - I502
+                          - I503
+                          - I504
+                          - I505
+                          - I508
+                          - I516
+                          - I519
+                          - I600
+                          - I603
+                          - I606
+                          - I607
+                          - I608
+                          - I609
+                          - I610
+                          - I617
+                          - I618
+                          - I622
+                          - I623
+                          - I625
+                          - I630
+                          - I632
+                          - I633
+                          - I635
+                          - I638
+                          - I639
+                          - I640
+                          - I641
+                          - I642
+                          - I643
+                          - I644
+                          - I647
+                          - I650
+                          - I651
+                          - I654
+                          - I655
+                          - I656
+                          - I659
+                          - I661
+                          - I700
+                          - I701
+                          - I706
+                          - I708
+                          - I711
+                          - I712
+                          - I714
+                          - I715
+                          - I716
+                          - I717
+                          - I720
+                          - I722
+                          - I723
+                          - I724
+                          - I725
+                          - I727
+                          - I728
+                          - I730
+                          - I732
+                          - I734
+                          - I735
+                          - I737
+                          - I738
+                          - I739
+                          - I741
+                          - I744
+                          - I745
+                          - I748
+                          - I749
+                          - I750
+                          - I754
+                          - I756
+                          - I759
+                          - I762
+                          - I763
+                          - I764
+                          - I766
+                          - I767
+                          - I769
+                        bibliographic_type: Monografie
+                        boost_score: 1400
+                        date_entered: 1635465600
+                        description: Als een meisje in een grote Japanse stad de nacht lezend doorbrengt in een kroeg, ontmoet ze een student die haar zus kent.
+                        earliest_publication_year: 2006
+                        editions:
+                          - available_in:
+                              - '2120'
+                              - '2350'
+                              - '3201'
+                              - '3330'
+                              - '3380'
+                              - '4000'
+                              - '4050'
+                              - '4097'
+                              - '4180'
+                              - '4300'
+                              - '6100'
+                              - '6440'
+                              - '7270'
+                              - '7300'
+                              - '7390'
+                            available_in_group:
+                              - BibHasselt
+                              - Bibkwintet
+                              - Biblio WAAS
+                              - BibMechelen
+                              - BisCuit
+                              - GevangenisDendermonde
+                              - Leie Schelde
+                              - Pajottenland-Zennevallei
+                              - Slim Netwerk
+                              - Viertoren
+                              - Zuidwest
+                            available_in_library:
+                              - I212
+                              - I235
+                              - I320
+                              - I333
+                              - I341
+                              - I400
+                              - I405
+                              - I408
+                              - I418
+                              - I430
+                              - I610
+                              - I644
+                              - I727
+                              - I730
+                              - I739
+                            cdrs: []
+                            cover_rank: 7
+                            description: Als een meisje in een grote Japanse stad de nacht lezend doorbrengt in een kroeg, ontmoet ze een student die haar zus kent.
+                            eans: []
+                            edition_mention: '12'
+                            has_cover: true
+                            isbn: '9789025444419'
+                            isbns:
+                              - '9789025444419'
+                            ismns: []
+                            issns: []
+                            manifestation:
+                              code: M-D96UBV7SFV
+                              source: OpenVlacc
+                            merged_manifestations:
+                              - code: M-D96UBV7SFV
+                                source: OpenVlacc
+                              - code: '1113994'
+                                source: Wise
+                            number_of_physical_units: 217 p.
+                            physical_description: 217 p.
+                            publication_year: '2014'
+                            publisher:
+                              - Atlas Contact
+                            publishing_place:
+                              - Amsterdam
+                            translators:
+                              - id: PERS-U204E76
+                                name: Westerhoven, Jacques
+                            vlacc_number: '9214430'
+                            images:
+                              - type: front
+                                format: large
+                                url: https://webservices.bibliotheek.be/index.php?func=cover&ISBN=9789025444419&VLACCnr=9214430&EAN=&ISMN=&ISSN=&CDR=&EBS=&coversize=large
+                              - type: front
+                                format: medium
+                                url: https://webservices.bibliotheek.be/index.php?func=cover&ISBN=9789025444419&VLACCnr=9214430&EAN=&ISMN=&ISSN=&CDR=&EBS=&coversize=medium
+                              - isbn: '9789025444419'
+                                type: front
+                                format: large
+                                url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789025444419.webp&coversize=large
+                              - isbn: '9789025444419'
+                                type: front
+                                format: medium
+                                url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789025444419.webp&coversize=medium
+                              - isbn: '9789025444419'
+                                type: back
+                                format: medium
+                                url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789025444419a.webp&coversize=medium
+                              - isbn: '9789025444419'
+                                type: back
+                                format: large
+                                url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789025444419a.webp&coversize=large
+                        expression_type: Lezen
+                        full_title: After dark
+                        genres:
+                          - Romans
+                        has_awards: false
+                        has_series: false
+                        id: '369621753889112295'
+                        is_luisterpunt: false
+                        keys:
+                          cover_isbn: '9045013258'
+                          expressions:
+                            - code: E-0YI3IVTZ3D
+                              source: OpenVlacc
+                            - code: E-71V1H95L68
+                              source: OpenVlacc
+                          group_key:
+                            author: murakami-haruki
+                            expression_type: reading
+                            language: dut
+                            material_type: boek
+                            title: afuta-daku
+                            work_code: w-80up2gci9e
+                          has_cover: true
+                          isbns:
+                            - '9045013258'
+                            - '9789046766033'
+                            - '9789025444419'
+                            - '9789025472665'
+                            - '9789045004389'
+                          manifestations:
+                            - code: M-0EYJK978W6
+                              source: OpenVlacc
+                            - code: M-24L4C04H8E
+                              source: OpenVlacc
+                            - code: M-3GD5FD8CM9
+                              source: OpenVlacc
+                            - code: M-5E3XNGS592
+                              source: OpenVlacc
+                            - code: M-D96UBV7SFV
+                              source: OpenVlacc
+                            - code: M-E332CE5O35
+                              source: OpenVlacc
+                            - code: M-F64NI9E54X
+                              source: OpenVlacc
+                            - code: M-IZP98W8U5X
+                              source: OpenVlacc
+                            - code: M-L4NWDL2RCL
+                              source: OpenVlacc
+                            - code: M-L5W2HTCE57
+                              source: OpenVlacc
+                            - code: M-RVLG42967K
+                              source: OpenVlacc
+                            - code: M-SQYCR2N583
+                              source: OpenVlacc
+                            - code: '1000467'
+                              source: Wise
+                            - code: '1113994'
+                              source: Wise
+                            - code: '1239771'
+                              source: Wise
+                            - code: '1344203'
+                              source: Wise
+                            - code: '1661894'
+                              source: Wise
+                            - code: '3277405'
+                              source: Wise
+                            - code: '3761165'
+                              source: Wise
+                            - code: '3887910'
+                              source: Wise
+                            - code: '4747354'
+                              source: Wise
+                            - code: '4959402'
+                              source: Wise
+                            - code: '586749'
+                              source: Wise
+                            - code: '768034'
+                              source: Wise
+                            - code: '846649'
+                              source: Wise
+                            - code: '901216'
+                              source: Wise
+                          vlacc_numbers:
+                            - '7408374'
+                            - '10179037'
+                            - '9214430'
+                            - '10324061'
+                            - '10371253'
+                            - '10016442'
+                            - '7791147'
+                            - '2938500'
+                            - '10471099'
+                            - '10524006'
+                            - '6790350'
+                            - '8499248'
+                          work:
+                            code: W-80UP2GCI9E
+                            source: OpenVlacc
+                        languages:
+                          - Nederlands
+                        literary_type: Fictie
+                        loanable_in:
+                          - '2010'
+                          - '2020'
+                          - '2040'
+                          - '2120'
+                          - '2124'
+                          - '2170'
+                          - '2180'
+                          - '2210'
+                          - '2220'
+                          - '2240'
+                          - '2250'
+                          - '2260'
+                          - '2270'
+                          - '2310'
+                          - '2320'
+                          - '2340'
+                          - '2350'
+                          - '2360'
+                          - '3000'
+                          - '3030'
+                          - '3050'
+                          - '3060'
+                          - '3090'
+                          - '3100'
+                          - '3112'
+                          - '3130'
+                          - '3140'
+                          - '3170'
+                          - '3190'
+                          - '3201'
+                          - '3210'
+                          - '3240'
+                          - '3250'
+                          - '3320'
+                          - '3330'
+                          - '3380'
+                          - '3390'
+                          - '3430'
+                          - '3440'
+                          - '3450'
+                          - '3451'
+                          - '3460'
+                          - '3470'
+                          - '3480'
+                          - '3490'
+                          - '3500'
+                          - '3510'
+                          - '3530'
+                          - '3560'
+                          - '3600'
+                          - '3622'
+                          - '4000'
+                          - '4022'
+                          - '4040'
+                          - '4050'
+                          - '4060'
+                          - '4080'
+                          - '4097'
+                          - '4150'
+                          - '4180'
+                          - '4190'
+                          - '4200'
+                          - '4230'
+                          - '4260'
+                          - '4270'
+                          - '4280'
+                          - '4320'
+                          - '4360'
+                          - '4400'
+                          - '4420'
+                          - '4480'
+                          - '4560'
+                          - '4561'
+                          - '4570'
+                          - '4580'
+                          - '4590'
+                          - '5030'
+                          - '5050'
+                          - '5160'
+                          - '5190'
+                          - '6000'
+                          - '6030'
+                          - '6060'
+                          - '6070'
+                          - '6080'
+                          - '6090'
+                          - '6100'
+                          - '6170'
+                          - '6180'
+                          - '6220'
+                          - '6230'
+                          - '6250'
+                          - '6300'
+                          - '6321'
+                          - '6322'
+                          - '6330'
+                          - '6350'
+                          - '6380'
+                          - '6381'
+                          - '6400'
+                          - '6410'
+                          - '6420'
+                          - '6430'
+                          - '6470'
+                          - '6500'
+                          - '6510'
+                          - '6550'
+                          - '6560'
+                          - '6590'
+                          - '6610'
+                          - '7000'
+                          - '7014'
+                          - '7060'
+                          - '7080'
+                          - '7110'
+                          - '7120'
+                          - '7150'
+                          - '7151'
+                          - '7160'
+                          - '7220'
+                          - '7230'
+                          - '7240'
+                          - '7250'
+                          - '7270'
+                          - '7280'
+                          - '7300'
+                          - '7320'
+                          - '7340'
+                          - '7390'
+                          - '7410'
+                          - '7440'
+                          - '7450'
+                          - '7480'
+                          - '7490'
+                          - '7500'
+                          - '7540'
+                          - '7561'
+                          - '7590'
+                          - '7620'
+                          - '7630'
+                          - '7640'
+                          - '7660'
+                          - '7670'
+                          - '7690'
+                          - '7700'
+                        loanable_in_group:
+                          - Bart
+                          - BibAntwerpen
+                          - BibArt
+                          - BibBrugge
+                          - BibBuren
+                          - BibGent
+                          - BibHasselt
+                          - Bibkwintet
+                          - Biblio WAAS
+                          - Biblio7
+                          - BibMechelen
+                          - BibTongeren-Borgloon
+                          - BibTurnhout
+                          - BisCuit
+                          - Broere
+                          - Brussel
+                          - Dijk 92
+                          - Druivenstreek
+                          - GevangenisDendermonde
+                          - Grasduin
+                          - Leie Schelde
+                          - Meetjesland
+                          - Midwest
+                          - Neteland
+                          - Noordrand
+                          - Pajottenland-Zennevallei
+                          - Rivierenland
+                          - Route 42
+                          - Rupelbib
+                          - Slim Netwerk
+                          - Stuifzand
+                          - TGV
+                          - Viertoren
+                          - Vlaamse Ardennen
+                          - Zuidwest
+                        loanable_in_library:
+                          - I201
+                          - I202
+                          - I204
+                          - I212
+                          - I217
+                          - I218
+                          - I221
+                          - I222
+                          - I224
+                          - I225
+                          - I226
+                          - I227
+                          - I231
+                          - I232
+                          - I234
+                          - I235
+                          - I236
+                          - I300
+                          - I303
+                          - I305
+                          - I306
+                          - I309
+                          - I310
+                          - I311
+                          - I313
+                          - I314
+                          - I316
+                          - I317
+                          - I319
+                          - I320
+                          - I321
+                          - I324
+                          - I325
+                          - I327
+                          - I332
+                          - I333
+                          - I339
+                          - I341
+                          - I343
+                          - I344
+                          - I345
+                          - I346
+                          - I349
+                          - I350
+                          - I351
+                          - I353
+                          - I356
+                          - I360
+                          - I362
+                          - I400
+                          - I402
+                          - I404
+                          - I405
+                          - I406
+                          - I408
+                          - I415
+                          - I418
+                          - I419
+                          - I420
+                          - I423
+                          - I426
+                          - I427
+                          - I428
+                          - I432
+                          - I436
+                          - I440
+                          - I448
+                          - I456
+                          - I457
+                          - I458
+                          - I459
+                          - I503
+                          - I505
+                          - I516
+                          - I519
+                          - I600
+                          - I603
+                          - I606
+                          - I607
+                          - I608
+                          - I609
+                          - I610
+                          - I617
+                          - I618
+                          - I622
+                          - I623
+                          - I625
+                          - I630
+                          - I632
+                          - I633
+                          - I635
+                          - I638
+                          - I640
+                          - I641
+                          - I642
+                          - I643
+                          - I647
+                          - I650
+                          - I651
+                          - I655
+                          - I656
+                          - I659
+                          - I661
+                          - I700
+                          - I701
+                          - I706
+                          - I708
+                          - I711
+                          - I712
+                          - I715
+                          - I716
+                          - I722
+                          - I723
+                          - I724
+                          - I725
+                          - I727
+                          - I728
+                          - I730
+                          - I732
+                          - I734
+                          - I739
+                          - I741
+                          - I744
+                          - I745
+                          - I748
+                          - I749
+                          - I750
+                          - I754
+                          - I756
+                          - I759
+                          - I762
+                          - I763
+                          - I764
+                          - I766
+                          - I767
+                          - I769
+                        local_subjects:
+                          - De Standaard der Letteren
+                          - Japan ; [ romans ]
+                          - Marginaliteit; Vervreemding; Steden; Japan
+                          - Psychologische literatuur
+                          - Romans
+                          - sociale literatuur
+                          - Marginaliteit (volwass. fictie)
+                          - De 100 beste boeken (Snoecks/SdL, 2007)
+                          - Vervreemding (volwass. fictie)
+                          - Maatschappelijk leven
+                          - Steden (volwass. fictie)
+                          - Japan (volwass. fictie)
+                          - nacht
+                          - Zonder genre
+                          - Japanse samenleving
+                        main_author: Murakami, Haruki
+                        main_author_function: Auteur
+                        material_type: Boek
+                        number_of_physical_units: 217 p.
+                        original_language:
+                          - Japans
+                        original_title: Afuta daku
+                        product_last_modified: 1794878021
+                        publication_years:
+                          - 2006
+                          - 2007
+                          - 2008
+                          - 2010
+                          - 2011
+                          - 2014
+                          - 2015
+                          - 2016
+                          - 2018
+                          - 2020
+                          - 2022
+                          - 2023
+                          - 2024
+                        publisher:
+                          - Uitgeverij Atlas Contact
+                        publishing_place:
+                          - Amsterdam
+                        record_format: Woorden
+                        reviewers:
+                          - NbdBiblion
+                        subjects:
+                          - Japan
+                          - Steden
+                          - Vervreemding
+                          - Marginaliteit
+                        target_audiences:
+                          - Volwassenen
+                        title: After dark
+                        vlaamse_catalogus: true
+                        work_code: W-80UP2GCI9E
+                        images:
+                          - type: front
+                            format: large
+                            url: https://webservices.bibliotheek.be/index.php?func=cover&ISBN=9045013258&VLACCnr=10524006&EAN=&ISMN=&ISSN=&CDR=&EBS=&coversize=large
+                          - type: front
+                            format: medium
+                            url: https://webservices.bibliotheek.be/index.php?func=cover&ISBN=9045013258&VLACCnr=10524006&EAN=&ISMN=&ISSN=&CDR=&EBS=&coversize=medium
+                          - isbn: '9045013258'
+                            type: front
+                            format: large
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789045013251.webp&coversize=large
+                          - isbn: '9045013258'
+                            type: front
+                            format: medium
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789045013251.webp&coversize=medium
+                          - isbn: '9045013258'
+                            type: back
+                            format: medium
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789045013251a.webp&coversize=medium
+                          - isbn: '9045013258'
+                            type: back
+                            format: large
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789045013251a.webp&coversize=large
+                          - isbn: '9789046766033'
+                            type: front
+                            format: large
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789046766033.webp&coversize=large
+                          - isbn: '9789046766033'
+                            type: front
+                            format: medium
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789046766033.webp&coversize=medium
+                          - isbn: '9789046766033'
+                            type: back
+                            format: medium
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789046766033a.webp&coversize=medium
+                          - isbn: '9789046766033'
+                            type: back
+                            format: large
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789046766033a.webp&coversize=large
+                          - isbn: '9789025444419'
+                            type: front
+                            format: large
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789025444419.webp&coversize=large
+                          - isbn: '9789025444419'
+                            type: front
+                            format: medium
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789025444419.webp&coversize=medium
+                          - isbn: '9789025444419'
+                            type: back
+                            format: medium
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789025444419a.webp&coversize=medium
+                          - isbn: '9789025444419'
+                            type: back
+                            format: large
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789025444419a.webp&coversize=large
+                          - isbn: '9789025472665'
+                            type: front
+                            format: large
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789025472665.webp&coversize=large
+                          - isbn: '9789025472665'
+                            type: front
+                            format: medium
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789025472665.webp&coversize=medium
+                          - isbn: '9789025472665'
+                            type: back
+                            format: medium
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789025472665a.webp&coversize=medium
+                          - isbn: '9789025472665'
+                            type: back
+                            format: large
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789025472665a.webp&coversize=large
+                          - isbn: '9789045004389'
+                            type: front
+                            format: large
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789045004389.webp&coversize=large
+                          - isbn: '9789045004389'
+                            type: front
+                            format: medium
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789045004389.webp&coversize=medium
+                          - isbn: '9789045004389'
+                            type: back
+                            format: medium
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789045004389a.webp&coversize=medium
+                          - isbn: '9789045004389'
+                            type: back
+                            format: large
+                            url: https://webservices.bibliotheek.be/index.php?func=getfile&file=ISBN%2F9789045004389a.webp&coversize=large
+                        material_type_code: BOEK
+                        languages_code:
+                          - dut
+                        original_language_code:
+                          - jpn
+                        target_audiences_code:
+                          - volwassenen
+                        main_author_function_code: aut
+                        expression_type_code: reading
+                        display_title: After dark
+                      relations:
+                        instances:
+                          - data:
+                              availability_for_loan: true
+                              availability_status: Aanwezig
+                              barcode: OS4891465
+                              branch_id: '4000'
+                              groups: []
+                              id: '7025375'
+                              library_id: I400
+                              manifestation_code: '1113994'
+                              placement_label: MURA
+                              placement_notes_internal: 'Seq: 2'
+                              placement_shelf_code: VF0
+                              placement_shelf_description: Volwassenen Romans [kast 34-50]
+                              sublocation: Volwassenen Romans [kast 34-50]
+                              availability_status_code: AVAILABLE
+                              shelfmark: MURA
+                    template: product-detail
+                    parameters:
+                      f:
+                        - ins.library_id.eq-any.I400
+                      page: 1
+                      page_size: 1
+                      locale: nl
+                    applied_filters:
+                      - field: ins.library_id
+                        operator: eq-any
+                        values:
+                          - value: I400
+                            label: I400
+      description: |
+        Met het /product-detail/hits endpoint haal je detailinformatie van 1 titel op. Dat doe je via het productId dat je bekomen hebt uit het zoeken in de catalogus. Het productId heet simpelweg `id` in de respons op /search/products.
+
+        Je bent ook steeds **verplicht om te filteren op een specifieke bibliotheek of groep van bibliotheken** (anders haal je de gekoppelde instances/exemplaren van alle bibliotheken samen op, wat niet aan te raden is en voor een timeout kan zorgen).
+
+        Dat kan met één van deze filteropties:
+
+        - `f:ins.branch_id.eq-any.{{branchId}}` bv. `f:ins.branch_id.eq-any.7010.7011.7012`
+            
+        - `pre_filter:ins.library_id.eq.{IXXX}` bv. `pre_filter:ins.library_id.eq.I310`
+            
+        - `f:ins.groups.eq.{{groepnaam}}` bv. `f:ins.groups.eq.Meetjesland`
+            
+
+        **Let op, dit zijn andere filters dan op het /products endpoint**. Je gebruikt hier `ins.` (instance) filtering voor het filteren op de exemplaren/items die bibliotheken in bezit hebben. De respons van dit endpoint bevat exemplaarinformatie zoals de locatie in de bibliotheek en de beschikbaarheidsstatus.
+
+        Onder `result.data` zitten in principe dezelfde velden als die van het /products endpoint.
+
+        Onder `result.relations.instances[]` zit de exemplaarinformatie (beperkt tot de locaties uit je locatiefilter).
+
+        Let op, binnen die exemplaarinformatie is de availability_status near real time. Hier kan max. 5 minuten vertraging op zitten t.o.v. de live status (daarvoor is een apart endpoint beschikbaar).
   /api/search/products-with-instances:
     get:
-      summary: Detailinformatie voor een titel ophalen
+      summary: Detailinformatie ophalen via andere id's
       parameters:
         - name: include
           in: query
@@ -33041,32 +34597,32 @@ paths:
             product-id:
               summary: Bibliotheekfilter + product-id
               value:
-                - ins.library_id.eq-any.I300
-                - pd.id.eq.8136644322917041589
+                - ins.library_id.eq-any.I400
+                - pd.id.eq.5664316828794082012
             vlacc-manifestatie:
               summary: Bibliotheekfilter + Vlacc manifestatie-code
               value:
-                - ins.library_id.eq-any.I300
+                - ins.library_id.eq-any.I400
                 - keys-manifestations.code.eq.M-7NSWC7G2NB
             vlacc-id:
               summary: Bibliotheekfilter + Vlacc ID
               value:
-                - ins.library_id.eq-any.I300
+                - ins.library_id.eq-any.I400
                 - keys.vlacc_numbers.eq-any.10083255
             vlacc-werk:
               summary: Bibliotheekfilter + Vlacc werk-code
               value:
-                - ins.library_id.eq-any.I300
+                - ins.library_id.eq-any.I400
                 - keys-work.code.eq.W-H67VCQ995J
             wise-titelnummer:
               summary: Bibliotheekfilter + Wise titelnummer
               value:
-                - ins.library_id.eq-any.I300
+                - ins.library_id.eq-any.I400
                 - keys-manifestations.code.eq.5064174
             barcode:
               summary: Bibliotheekfilter + exemplaar barcode
               value:
-                - ins.library_id.eq-any.I300
+                - ins.library_id.eq-any.I400
                 - ins.barcode.eq-any.30001000101979
           style: form
           explode: true
@@ -35256,82 +36812,48 @@ paths:
                                 sublocation: Romans
                                 availability_status_code: AVAILABLE
                                 shelfmark: CLAU
-      description: >-
-        Met het /products-with-instances endpoint kun je net als met /products
-        zoeken in de collectie, maar om performantieredenen is het beter
-        daarvoor enkel /products te gebruiken
+      description: |
+        Met het /products-with-instances endpoint kun ook via andere id's dan het productId detailinformatie voor een product/titel ophalen. Daarnaast kun je net als met /products zoeken in de collectie, maar om performantieredenen is het beter daarvoor enkel /products te gebruiken
 
+        /product-detail/hits is het voorkeurendpoint, gebruik /products-with-instances enkel uit noodzaak.
 
-        Gebruik het /products-with-instances endpoint dus eerder om
-        detailinformatie van 1 titel op te halen. Dat doe je door te
-        filteren/zoeken op een uniek id (productnummer, vlaccid, wiseId, ...).
-        Je ziet meerdere id's in het eerste voorbeeld staan, maar uiteraard
-        gebruik je er maar 1 per keer. De id-waardes haal je uit je eerdere
-        zoekopdracht op het /products endpoint.
+        Zoeken op id gebeurt hier via een filter, je gebruikt uiteraard maar 1 id-filter per keer. De id-waardes haal je uit je eerdere zoekopdracht op het /products endpoint of uit een andere bron.
 
+        Voorbeelden
 
-        Je bent ook steeds verplicht om te filteren op een specifieke
-        bibliotheek of groep van bibliotheken (de gekoppelde
-        instances/exemplaren van alle bibliotheken samen is niet aan te raden /
-        niet performant).
+        - product-id: `?f=pd.id.eq.242503495885992293`
+            
+        - wise-id: `?f=keys-manifestations.code.eq.5064174`
+            
+        - vlacc manifestatie: `?f=keys-manifestations.code.eq.M-7NSWC7G2NB`
+            
+        - vlacc-id: `?f=keys.vlacc_numbers.eq-any.10083255`
+            
+        - work-id: `?f=keys-work.code.eq.W-H67VCQ995J`
+            
+        - isbn: `?f=keys.isbns.eq.9782390250968`
+            
+        - barcode: `?f=ins.barcode.eq-any.30001000101979`
+            
 
+        Je bent ook hier om performantieredenen **steeds verplicht om te filteren op een specifieke bibliotheek of groep van bibliotheken**.
 
         Dat kan met één van deze filteropties:
 
-
-        - `f:ins.branch_id.eq-any.{{branchId}}` bv.
-        `f:ins.branch_id.eq-any.7010.7011.7012`
+        - `f:ins.branch_id.eq-any.{{branchId}}` bv. `f:ins.branch_id.eq-any.7010.7011.7012`
             
-        - `pre_filter:ins.library_id.eq.{IXXX}` bv.
-        `pre_filter:ins.library_id.eq.I310`
+        - `pre_filter:ins.library_id.eq.{IXXX}` bv. `pre_filter:ins.library_id.eq.I310`
             
         - `f:ins.groups.eq.{{groepnaam}}` bv. `f:ins.groups.eq.Meetjesland`
             
 
-        Het verschil met het /products endpoint is dat je hier ook informatie
-        over de exemplaren/items die bibliotheken in bezit hebben terugkrijgt in
-        de respons, zoals de id's daarvan, de locatie in de bibliotheek en de
-        beschikbaarheidsstatus.
+        De respons is identiek aan die van /product-detail/hits:
 
+        Onder `results[].data` zitten in principe dezelfde velden als die van het /products endpoint.
 
-        Onder `results[].data` zitten in principe dezelfde velden als die van
-        het /products endpoint.
+        Onder `results[].relations.instances[]` zit de exemplaarinformatie (beperkt tot de locaties uit je locatiefilter).
 
-
-        Onder `results[].relations.instances[]` zit de exemplaarinformatie
-        (beperkt tot de locaties uit je locatiefilter).
-
-
-        Let op, binnen die exemplaarinformatie is de availability_status near
-        real time. Hier kan max. 5 minuten vertraging op zitten t.o.v. de live
-        status (daarvoor is een apart endpoint beschikbaar).
-  /api/search/products-with-instances/hits/{productId}:
-    get:
-      summary: Detailinformatie voor een titel ophalen - variant
-      parameters:
-        - name: productId
-          in: path
-          required: true
-          description: Product-id, zoals je die terugkrijgt van /products.
-          schema:
-            type: string
-          example: '8136644322917041589'
-        - name: f
-          in: query
-          description: Filter op één of meerdere bibliotheken, vestigingen of een groep. Verplicht mee te geven. Kan herhaald worden.
-          schema:
-            type: array
-            items:
-              type: string
-          style: form
-          explode: true
-          example:
-            - ins.library_id.eq-any.I300
-      responses:
-        '200':
-          description: Zelfde respons als /products-with-instances met een filter op product-id.
-      description: |
-        In het pad `/hits/{productId}` gebruiken is een alternatief voor de filter op productId. Dit is gewoon een rewrite, het resultaat blijft hetzelfde.
+        Let op, binnen die exemplaarinformatie is de availability_status near real time. Hier kan max. 5 minuten vertraging op zitten t.o.v. de live status (daarvoor is een apart endpoint beschikbaar).
   /api/search/wise-availability/hits/{productId}:
     get:
       summary: Live beschikbaarheid ophalen voor een titel
@@ -35648,14 +37170,67 @@ paths:
         Met het /wise-availability endpoint haal je de beschikbaarheidsstatus
         zoals 'Aanwezig' of 'Uitgeleend' live op voor een product. Naast die
         status krijg je ook nog andere plaatsingsinformatie terug. Die info is
-        echter ook beschikbaar op /products-with-instances. Als je geen live
+        echter ook beschikbaar op /product-detail/hits. Als je geen live
         beschikbaarheidsinfo nodig hebt heb je het /wise-availabiltiy endpoint
         dus niet nodig.
 
 
         Zonder locatiefilter krijg je alle info van alle Vlaamse bibliotheken
         door. Gebruik echter bij voorkeur steeds een locatiefilter zoals
-        geïllustreerd in de parameters van deze call.
+        geïllustreerd in de parameters van deze call. En net als bij de
+        detailinformatie call gebruik je een locatiefilter op instance (beginnend
+        met `ins.`)
+  /api/search/products/hits/{productId}/navigation:
+    get:
+      summary: Bladeren van zoekresultaat naar zoekresultaat
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          description: Product-id van het zoekresultaat waarvan je vertrekt.
+          schema:
+            type: string
+          example: '8501330703746958951'
+        - name: context
+          in: query
+          required: true
+          description: Contextparameter uit het zoekresultaat. Die krijg je enkel als je /products aanroept met `include=navigation`.
+          schema:
+            type: string
+        - name: position
+          in: query
+          required: true
+          description: Positie van het zoekresultaat in de lijst van zoekresultaten.
+          schema:
+            type: integer
+          example: 6
+      responses:
+        '200':
+          description: Bladeren door resultaatslijst
+          content:
+            application/json:
+              examples:
+                bladeren-door-resultaatslijst:
+                  summary: Bladeren door resultaatslijst
+                  description: 'Request: `GET /api/search/products/hits/8501330703746958951/navigation?context={contextParam}&position=6`'
+                  value:
+                    template: products
+                    doc: '8501330703746958951'
+                    status: exact
+                    position: 6
+                    total_count: 17247
+                    previous:
+                      id: '3505457425927551530'
+                      position: 5
+                    next:
+                      id: '9207855116821949998'
+                      position: 7
+      description: |
+        Dit endpoint dient om op catalogus detailpagina's te kunnen bladeren naar het vorige/volgende zoekresultaat zonder terug te hoeven keren naar de zoekresultaatpagina.
+
+        Van het zoekresultaat neem je de contextparameter mee en van een zoekresultaat zijn positie in de lijst van zoekresultaten. Die geef je dan mee in deze call om de productid's van het vorige en volgende zoekresultaat te verkrijgen.
+
+        Deze call voer je paralel/synchroon uit met het ophalen van een product-detail.
   /api/search/multi/multi-default:
     get:
       summary: Zoeken via autocomplete
